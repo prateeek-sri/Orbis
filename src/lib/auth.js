@@ -7,16 +7,12 @@ export async function getLoggedUser() {
   const cookieStore = await cookies();
   const cookie = cookieStore.get("UserId")?.value;
   if (!cookie) return null;
-
   const sessionId = verifyCookie(cookie);
   if (!sessionId) return null;
-
   const session = await Session.findById(sessionId);
   if (!session) return null;
-
   const user = await User.findById(session.userId).select("-password -__v");
   if (!user) return null;
-
   return user;
 }
 

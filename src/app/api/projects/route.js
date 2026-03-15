@@ -1,6 +1,7 @@
 import { getLoggedUser } from "@/lib/auth";
 import db from "@/lib/connectDb";
 import Project from "@/models/projectModel";
+import User from "@/models/userModel";
 
 export async function GET(req) {
   await db();
@@ -10,8 +11,8 @@ export async function GET(req) {
   try {
     const query = { $or: [{ isOpen: true }] };
     if (userId) {
-       query.$or.push({ ownerId: userId });
-       query.$or.push({ collaborators: userId });
+      query.$or.push({ ownerId: userId });
+      query.$or.push({ collaborators: userId });
     }
 
     const projects = await Project.find(query)
@@ -19,7 +20,6 @@ export async function GET(req) {
       .populate("collaborators", "username name")
       .sort({ createdAt: -1 });
 
-    // Map to safe output
     const result = projects.map(p => ({
       _id: p._id,
       title: p.title,
@@ -42,11 +42,11 @@ export async function GET(req) {
 
 export async function POST(req) {
   await db();
-  
+
   try {
     const user = await getLoggedUser();
     if (!user || !user._id) {
-       return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
     }
 
     const body = await req.json();
@@ -56,6 +56,7 @@ export async function POST(req) {
       return new Response(JSON.stringify({ error: "Title and description are required" }), { status: 400 });
     }
 
+    // 1️⃣ Create the project
     const newProject = await Project.create({
       title,
       description,
@@ -66,6 +67,10 @@ export async function POST(req) {
       collaborators: [],
       githubRepoOwner: githubRepoOwner || "",
       githubRepoName: githubRepoName || "",
+    });
+
+    await User.findByIdAndUpdate(user._id, {
+      $push: { createdProjects: newProject._id }
     });
 
     return new Response(JSON.stringify(newProject), { status: 201 });

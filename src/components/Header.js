@@ -4,7 +4,7 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage, } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -13,7 +13,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { LogOut, LogIn, Bell, Trash2 } from "lucide-react";
+import { LogOut, LogIn, Bell, Trash2, Search } from "lucide-react";
 import Image from "next/image";
 export function Header() {
   const router = useRouter();
@@ -25,22 +25,30 @@ export function Header() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const navRef = useRef(null);
+  const [findQuery, setFindQuery] = useState("");
+  const [findResults, setFindResults] = useState([]);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findLoading, setFindLoading] = useState(false);
+  const findRef = useRef(null);
 
   useEffect(() => setMounted(true), []);
 
-useEffect(() => {
-  const handleClickOutside = (event) => {
-    if (navRef.current && !navRef.current.contains(event.target)) {
-      setMobileOpen(false);
-    }
-  };
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (navRef.current && !navRef.current.contains(event.target)) {
+        setMobileOpen(false);
+      }
+      if (findRef.current && !findRef.current.contains(event.target)) {
+        setFindOpen(false);
+      }
+    };
 
-  document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("mousedown", handleClickOutside);
 
-  return () => {
-    document.removeEventListener("mousedown", handleClickOutside);
-  };
-}, []);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
 
   useEffect(() => {
     async function fetchUser() {
@@ -53,7 +61,7 @@ useEffect(() => {
           setUser(null);
         } else {
           const data = await res.json();
-          setUser(data );
+          setUser(data);
           fetchNotifications();
         }
       } catch {
@@ -65,9 +73,9 @@ useEffect(() => {
       try {
         const res = await fetch("/api/notifications");
         if (res.ok) {
-           const data = await res.json();
-           setNotifications(data);
-           setUnreadCount(data.filter(n => !n.read).length);
+          const data = await res.json();
+          setNotifications(data);
+          setUnreadCount(data.filter(n => !n.read).length);
         }
       } catch (err) {
         console.error("Failed to fetch notifications", err);
@@ -78,61 +86,83 @@ useEffect(() => {
     fetchUser();
   }, [pathname]);
 
+  useEffect(() => {
+    if (!findQuery.trim()) {
+      setFindResults([]);
+      setFindOpen(false);
+      return;
+    }
+    const t = setTimeout(async () => {
+      setFindLoading(true);
+      try {
+        const res = await fetch(`/api/users/search?q=${encodeURIComponent(findQuery.trim())}`, { credentials: "include" });
+        const data = await res.json();
+        setFindResults(Array.isArray(data) ? data : []);
+        setFindOpen(true);
+      } catch {
+        setFindResults([]);
+      } finally {
+        setFindLoading(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [findQuery]);
+
   const markAllAsRead = async () => {
-     try {
-        const res = await fetch("/api/notifications", {
-           method: "PUT",
-           headers: { "Content-Type": "application/json" },
-           body: JSON.stringify({ markAllRead: true })
-        });
-        if (res.ok) {
-           setNotifications(notifications.map(n => ({ ...n, read: true })));
-           setUnreadCount(0);
-        }
-     } catch (err) {
-        console.error("Failed to mark notifications as read", err);
-     }
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markAllRead: true })
+      });
+      if (res.ok) {
+        setNotifications(notifications.map(n => ({ ...n, read: true })));
+        setUnreadCount(0);
+      }
+    } catch (err) {
+      console.error("Failed to mark notifications as read", err);
+    }
   };
 
   const handleNotificationAction = async (notif, action) => {
-     try {
-         // Assuming project ID and senderId are available on the notification
-         const res = await fetch(`/api/projects/${notif.projectId}/requests/${notif._id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: action, isFromNotification: true, senderId: notif.senderId?._id || notif.senderId })
-         });
-         
-         if (res.ok) {
-            // Mark notification as read and remove action buttons
-            const updateRes = await fetch("/api/notifications", {
-               method: "PUT",
-               headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({ notificationId: notif._id })
-            });
+    try {
+      // Assuming project ID and senderId are available on the notification
+      const res = await fetch(`/api/projects/${notif.projectId}/requests/${notif._id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: action, isFromNotification: true, senderId: notif.senderId?._id || notif.senderId })
+      });
 
-            if(updateRes.ok) {
-               setNotifications(notifications.map(n => n._id === notif._id ? { ...n, read: true, type: "system", message: `Request ${action}ed successfully.` } : n));
-               setUnreadCount(prev => Math.max(0, prev - 1));
-            }
-         }
-     } catch (err) {
-         console.error(`Failed to ${action} request`, err);
-     }
+      if (res.ok) {
+        // Mark notification as read and remove action buttons
+        const updateRes = await fetch("/api/notifications", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notificationId: notif._id })
+        });
+
+        if (updateRes.ok) {
+          setNotifications(notifications.map(n => n._id === notif._id ? { ...n, read: true, type: "system", message: `Request ${action}ed successfully.` } : n));
+          setUnreadCount(prev => Math.max(0, prev - 1));
+        }
+      }
+    } catch (err) {
+      console.error(`Failed to ${action} request`, err);
+    }
   };
 
   const handleDeleteNotification = async (id) => {
-     try {
-        const res = await fetch(`/api/notifications?id=${id}`, {
-           method: "DELETE",
-        });
-        if (res.ok) {
-           setNotifications(prev => prev.filter(n => n._id !== id));
-           setUnreadCount(prev => notifications.find(n => n._id === id && !n.read) ? Math.max(0, prev - 1) : prev);
-        }
-     } catch (err) {
-        console.error("Failed to delete notification", err);
-     }
+    try {
+      const res = await fetch(`/api/notifications?id=${id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setNotifications(prev => prev.filter(n => n._id !== id));
+        setUnreadCount(prev => notifications.find(n => n._id === id && !n.read) ? Math.max(0, prev - 1) : prev);
+      }
+    } catch (err) {
+      console.error("Failed to delete notification", err);
+    }
   };
 
   const handleLogout = async () => {
@@ -149,10 +179,9 @@ useEffect(() => {
   const isLight = theme === "light";
 
   const navClass = (path) =>
-    `relative px-1 py-0.5 transition ${
-      pathname === path
-        ? "text-black dark:text-white font-semibold"
-        : "text-black/70 dark:text-white/70 hover:text-black dark:hover:text-white"
+    `relative px-1 py-0.5 transition ${pathname === path
+      ? "text-black dark:text-white font-semibold"
+      : "text-black/70 dark:text-white/70 hover:text-black dark:hover:text-white"
     }`;
 
   return (
@@ -242,6 +271,48 @@ backdrop-blur-md px-6"
               </span>
             </label>
 
+                  {user && (
+  <div className="relative w-full max-w-[200px]" ref={findRef}>
+    <div className="flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-black/5 dark:bg-white/5 pl-3 pr-2 py-1.5">
+      <Search className="size-4 text-muted-foreground shrink-0" />
+      <input
+        type="search"
+        placeholder="Search users..."
+        value={findQuery}
+        onChange={(e) => setFindQuery(e.target.value)}
+        onFocus={() => findResults.length > 0 && setFindOpen(true)}
+        className="border-0 bg-transparent w-full min-w-0 text-sm outline-none placeholder:text-muted-foreground"
+      />
+    </div>
+    {findOpen && findResults.length > 0 && (
+      <div className="absolute top-full left-0 right-0 mt-1 rounded-lg border bg-background shadow-lg py-1 z-50 max-h-60 overflow-auto">
+        {findResults.map((u) => (
+          <Link
+            key={u._id}
+            href={`/profile/${u._id}`}
+            className="flex items-center gap-2 px-3 py-2 hover:bg-muted text-sm"
+            onClick={() => {
+              setFindOpen(false);
+              setFindQuery("");
+            }}
+          >
+            <Avatar className="h-7 w-7">
+              <AvatarImage src={u.avatar} />
+              <AvatarFallback className="text-xs">{u.username?.[0] || "?"}</AvatarFallback>
+            </Avatar>
+            <span>{u.username}</span>
+          </Link>
+        ))}
+      </div>
+    )}
+    {findLoading && findQuery.trim() && (
+      <div className="absolute top-full left-0 right-0 mt-1 rounded-lg border bg-background px-3 py-2 text-sm text-muted-foreground z-50">
+        Searching...
+      </div>
+    )}
+  </div>
+)}
+
             {user && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -253,71 +324,71 @@ backdrop-blur-md px-6"
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-80 max-h-[400px] overflow-y-auto">
-                   <div className="flex items-center justify-between px-2 py-2">
-                      <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
-                      {unreadCount > 0 && (
-                         <Button variant="ghost" size="sm" onClick={markAllAsRead} className="h-auto p-1 text-xs text-primary">
-                            Mark all as read
-                         </Button>
-                      )}
-                   </div>
-                   <DropdownMenuSeparator />
-                   {notifications.length === 0 ? (
-                      <div className="py-4 text-center text-sm text-muted-foreground">No new notifications</div>
-                   ) : (
-                      notifications.map(notif => (
-                         <DropdownMenuItem key={notif._id} asChild className="p-0 cursor-default">
-                            <div className={`relative flex flex-col items-start p-3 gap-2 w-full ${!notif.read ? "bg-primary/5 border-l-2 border-primary" : ""}`}>
-                               <div className="flex flex-col items-start gap-1 w-full pr-8">
-                                  {notif.senderId && (
-                                     <Link 
-                                        href={`/profile/${notif.senderId._id || notif.senderId}`} 
-                                        className="flex items-center gap-2 mb-1 hover:underline"
-                                     >
-                                        <Avatar className="size-5">
-                                           <AvatarFallback className="text-[10px] bg-secondary/80">
-                                              {notif.senderId.username?.charAt(0)?.toUpperCase() || "U"}
-                                           </AvatarFallback>
-                                        </Avatar>
-                                        <span className="text-xs font-semibold text-primary">{notif.senderId.username || notif.senderId.name}</span>
-                                     </Link>
-                                  )}
-                                  <span className="text-sm font-medium leading-none">{notif.message}</span>
-                                  <span className="text-xs text-muted-foreground">{new Date(notif.createdAt).toLocaleDateString()}</span>
-                               </div>
-                               
-                               <Button 
-                                  variant="ghost" 
-                                  size="icon" 
-                                  className="absolute right-2 top-2 h-6 w-6 text-muted-foreground hover:text-destructive z-10"
-                                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteNotification(notif._id); }}
-                               >
-                                  <Trash2 className="size-4" />
-                               </Button>
-                               
-                               {notif.type === "new_request" && !notif.read && (
-                                  <div className="flex gap-2 w-full mt-2">
-                                     <Button 
-                                        size="sm" 
-                                        className="h-7 text-xs flex-1 z-10" 
-                                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleNotificationAction(notif, "accept"); }}
-                                     >
-                                        Accept
-                                     </Button>
-                                     <Button 
-                                        size="sm" 
-                                        variant="outline" 
-                                        className="h-7 text-xs flex-1 border-destructive text-destructive hover:bg-destructive/10 z-10"
-                                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleNotificationAction(notif, "reject"); }}
-                                     >
-                                        Decline
-                                     </Button>
-                                  </div>
-                               )}
+                  <div className="flex items-center justify-between px-2 py-2">
+                    <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
+                    {unreadCount > 0 && (
+                      <Button variant="ghost" size="sm" onClick={markAllAsRead} className="h-auto p-1 text-xs text-primary">
+                        Mark all as read
+                      </Button>
+                    )}
+                  </div>
+                  <DropdownMenuSeparator />
+                  {notifications.length === 0 ? (
+                    <div className="py-4 text-center text-sm text-muted-foreground">No new notifications</div>
+                  ) : (
+                    notifications.map(notif => (
+                      <DropdownMenuItem key={notif._id} asChild className="p-0 cursor-default">
+                        <div className={`relative flex flex-col items-start p-3 gap-2 w-full ${!notif.read ? "bg-primary/5 border-l-2 border-primary" : ""}`}>
+                          <div className="flex flex-col items-start gap-1 w-full pr-8">
+                            {notif.senderId && (
+                              <Link
+                                href={`/profile/${notif.senderId._id || notif.senderId}`}
+                                className="flex items-center gap-2 mb-1 hover:underline"
+                              >
+                                <Avatar className="size-5">
+                                  <AvatarFallback className="text-[10px] bg-secondary/80">
+                                    {notif.senderId.username?.charAt(0)?.toUpperCase() || "U"}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span className="text-xs font-semibold text-primary">{notif.senderId.username || notif.senderId.name}</span>
+                              </Link>
+                            )}
+                            <span className="text-sm font-medium leading-none">{notif.message}</span>
+                            <span className="text-xs text-muted-foreground">{new Date(notif.createdAt).toLocaleDateString()}</span>
+                          </div>
+
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="absolute right-2 top-2 h-6 w-6 text-muted-foreground hover:text-destructive z-10"
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteNotification(notif._id); }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+
+                          {notif.type === "new_request" && !notif.read && (
+                            <div className="flex gap-2 w-full mt-2">
+                              <Button
+                                size="sm"
+                                className="h-7 text-xs flex-1 z-10"
+                                onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleNotificationAction(notif, "accept"); }}
+                              >
+                                Accept
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs flex-1 border-destructive text-destructive hover:bg-destructive/10 z-10"
+                                onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleNotificationAction(notif, "reject"); }}
+                              >
+                                Decline
+                              </Button>
                             </div>
-                         </DropdownMenuItem>
-                      ))
-                   )}
+                          )}
+                        </div>
+                      </DropdownMenuItem>
+                    ))
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -369,67 +440,68 @@ backdrop-blur-md px-6"
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-     {user && (
-  <div ref={navRef} className="md:hidden relative">
+
+            {user && (
+              <div ref={navRef} className="md:hidden relative">
 
 
-    <label className="cursor-pointer text-black dark:text-white text-[12px] h-[3em] flex items-center">
-      <input
-        type="checkbox"
-        checked={mobileOpen}
-        onChange={() => setMobileOpen(!mobileOpen)}
-        className="hidden"
-      />
-      <svg
-        viewBox="0 0 32 32"
-        className={`h-[3em] transition-transform duration-600 ease-[cubic-bezier(0.4,0,0.2,1)] ${mobileOpen ? "-rotate-45" : ""}`}
-      >
-        <path
-          className="fill-none stroke-current stroke-linecap-round stroke-linejoin-round stroke-[2] transition-[stroke-dasharray,stroke-dashoffset] duration-600 ease-[cubic-bezier(0.4,0,0.2,1)]"
-          d="M27 10 13 10C10.8 10 9 8.2 9 6 9 3.5 10.8 2 13 2 15.2 2 17 3.8 17 6L17 26C17 28.2 18.8 30 21 30 23.2 30 25 28.2 25 26 25 23.8 23.2 22 21 22L7 22"
-          style={{
-            strokeDasharray: mobileOpen ? "20 300" : "12 63",
-            strokeDashoffset: mobileOpen ? "-32.42" : "0",
-          }}
-        />
-        <path
-          className="fill-none stroke-current stroke-linecap-round stroke-linejoin-round stroke-[2]"
-          d="M7 16 27 16"
-        />
-      </svg>
-    </label>
+                <label className="cursor-pointer text-black dark:text-white text-[12px] h-[3em] flex items-center">
+                  <input
+                    type="checkbox"
+                    checked={mobileOpen}
+                    onChange={() => setMobileOpen(!mobileOpen)}
+                    className="hidden"
+                  />
+                  <svg
+                    viewBox="0 0 32 32"
+                    className={`h-[3em] transition-transform duration-600 ease-[cubic-bezier(0.4,0,0.2,1)] ${mobileOpen ? "-rotate-45" : ""}`}
+                  >
+                    <path
+                      className="fill-none stroke-current stroke-linecap-round stroke-linejoin-round stroke-[2] transition-[stroke-dasharray,stroke-dashoffset] duration-600 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                      d="M27 10 13 10C10.8 10 9 8.2 9 6 9 3.5 10.8 2 13 2 15.2 2 17 3.8 17 6L17 26C17 28.2 18.8 30 21 30 23.2 30 25 28.2 25 26 25 23.8 23.2 22 21 22L7 22"
+                      style={{
+                        strokeDasharray: mobileOpen ? "20 300" : "12 63",
+                        strokeDashoffset: mobileOpen ? "-32.42" : "0",
+                      }}
+                    />
+                    <path
+                      className="fill-none stroke-current stroke-linecap-round stroke-linejoin-round stroke-[2]"
+                      d="M7 16 27 16"
+                    />
+                  </svg>
+                </label>
 
-    
-    <div
-      className={`absolute right-0 mt-3 w-52 rounded-2xl 
+
+                <div
+                  className={`absolute right-0 mt-3 w-52 rounded-2xl 
       bg-white/90 dark:bg-black/90 
       border border-zinc-200 dark:border-white/20 
       backdrop-blur-md 
       transition-all duration-300 ease-in-out overflow-hidden 
       ${mobileOpen ? "max-h-60 opacity-100 py-6" : "max-h-0 opacity-0"}`}
-    >
-      <div className="flex flex-col items-center gap-6 text-black dark:text-white text-sm font-medium">
-        {[
-          { name: "Dashboard", path: "/dashboard" },
-          { name: "Projects", path: "/projects" },
-          { name: "Create Project", path: "/projects/create" },
-        ].map((link) => (
-          <Link
-            key={link.path}
-            href={link.path}
-            onClick={() => setMobileOpen(false)}
-          >
-           <span className="relative group">
-                    {link.name}
-                    <span className="absolute left-0 bottom-0 w-0 h-0.5 bg-current transition-all group-hover:w-full"></span>
-                  </span>
-          </Link>
-        ))}
-      </div>
-    </div>
+                >
+                  <div className="flex flex-col items-center gap-6 text-black dark:text-white text-sm font-medium">
+                    {[
+                      { name: "Dashboard", path: "/dashboard" },
+                      { name: "Projects", path: "/projects" },
+                      { name: "Create Project", path: "/projects/create" },
+                    ].map((link) => (
+                      <Link
+                        key={link.path}
+                        href={link.path}
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        <span className="relative group">
+                          {link.name}
+                          <span className="absolute left-0 bottom-0 w-0 h-0.5 bg-current transition-all group-hover:w-full"></span>
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
 
-  </div>
-)}
+              </div>
+            )}
           </div>
         </div>
       </div>

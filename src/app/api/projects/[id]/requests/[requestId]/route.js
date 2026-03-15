@@ -2,6 +2,7 @@ import { getLoggedUser } from "@/lib/auth";
 import db from "@/lib/connectDb";
 import Project from "@/models/projectModel";
 import Notification from "@/models/notificationModel";
+import User from "@/models/userModel";
 
 export async function PUT(req, { params }) {
   await db();
@@ -52,6 +53,7 @@ export async function PUT(req, { params }) {
        // Add user to collaborators
        if (!project.collaborators.includes(targetUserId)) {
           project.collaborators.push(targetUserId);
+          await User.findByIdAndUpdate(targetUserId, { $push: { joinedProjects: project._id } });
        }
        
        // Notify user

@@ -22,6 +22,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    banner: {
+      type: String,
+      default: "",
+    },
     bio: {
       type: String,
       default: "",
@@ -42,6 +46,28 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    basicInfo: {
+      name: { type: String, default: "" },
+      gender: { type: String },
+      location: {
+        country: { type: String, default: "" },
+        state: { type: String, default: "" },
+        city: { type: String, default: "" },
+      },
+      work: { type: [String], default: [] },
+      education: { type: [String], default: [] },
+      birthday: { type: Date },
+    },
+    account: {
+      github: { type: String, default: "" },
+      linkedin: { type: String, default: "" },
+      leetcode: { type: String, default: "" },
+      gmail: { type: String, default: "" },
+      portfolio: { type: String, default: "" },
+    },
+    isPrivate: { type: Boolean, default: false },
+    followers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    following: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     createdProjects: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -49,6 +75,12 @@ const userSchema = new mongoose.Schema(
       },
     ],
     joinedProjects: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Project",
+      },
+    ],
+    contributedProjects: [
       {
         type: mongoose.Schema.Types.ObjectId,
         ref: "Project",
